@@ -1,0 +1,46 @@
+{
+  "teacher": "qwen3.5:9b",
+  "mode": "single_agent_json",
+  "thinking": true,
+  "base_prompt_version": "37b895a8",
+  "attempts": 20,
+  "split": "train",
+  "selection": "first train goals with at least two requested options, distinct ASINs, excluding historical teacher ASINs and dev/test ASINs",
+  "goal_indices": [
+    2116,
+    2118,
+    2119,
+    2130,
+    2138,
+    2143,
+    2144,
+    2146,
+    2147,
+    2148,
+    2156,
+    2157,
+    2174,
+    2178,
+    2181,
+    2189,
+    2197,
+    2206,
+    2213,
+    2214
+  ],
+  "split_sizes": {
+    "test": 500,
+    "dev": 998,
+    "train": 10538
+  },
+  "cross_split_duplicates_removed": {
+    "test": 0,
+    "dev": 2,
+    "train": 49
+  },
+  "catalog": "local prepared catalog: sft-prepared/items_shuffle.json",
+  "search_index": "local prepared search index: sft-prepared/index",
+  "catalog_note": "100,000-product search subset with recorded full-catalog prices and goal random state; historical teacher instructions checked",
+  "acceptance": "completed, reward 1, target ASIN, strictly below price cap, all actions valid, at least two selected option fields",
+  "quality_note": "Automatic checks do not prove all requirements or reasoning are correct; review before training."
+}

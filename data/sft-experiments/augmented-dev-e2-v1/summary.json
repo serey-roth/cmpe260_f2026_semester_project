@@ -1,0 +1,49 @@
+{
+  "augmented": {
+    "num_goals": 50,
+    "average_reward": 0.679,
+    "average_steps": 6.24,
+    "success_rate": 0.36,
+    "purchase_rate": 0.98,
+    "option_score": 0.46825396825396826,
+    "invalid_actions_per_episode": 0.12,
+    "loops": 1,
+    "no_buy": 1,
+    "no_option_purchases": 14,
+    "reward_breakdown": {
+      "r_type": 0.9591836734693877,
+      "r_att": 0.7023809523809523,
+      "r_option": 0.46825396825396826,
+      "r_price": 1.0
+    },
+    "avg_searches": 1.5,
+    "avg_products_viewed": 1.18
+  },
+  "historical_baseline": {
+    "num_goals": 50,
+    "average_reward": 0.7091333333333333,
+    "average_steps": 6.02,
+    "success_rate": 0.4,
+    "purchase_rate": 0.98,
+    "option_score": 0.43253968253968256,
+    "invalid_actions_per_episode": 0.58,
+    "loops": 1,
+    "no_buy": 1,
+    "no_option_purchases": 15,
+    "reward_breakdown": {
+      "r_type": 0.9816326530612245,
+      "r_att": 0.7670068027210885,
+      "r_option": 0.43253968253968256,
+      "r_price": 1.0
+    },
+    "avg_searches": 1.32,
+    "avg_products_viewed": 1.08
+  },
+  "paired_success_counts": {
+    "both_success": 10,
+    "augmented_only": 8,
+    "baseline_only": 10,
+    "neither": 22
+  },
+  "warning": "Historical baseline used a different environment; paired differences do not isolate augmentation."
+}

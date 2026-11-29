@@ -107,6 +107,10 @@ rm -rf checkpoints/
 sbatch hpc/train_sft.sbatch data/sft/<prompt_version>                   # 3 epochs
 ```
 
+For a smaller GPU, `--train-batch-size 1 --gradient-accumulation-steps 2 --eval-batch-size 1`
+reduces per-device memory while retaining an effective training batch size of two on one GPU.
+Record these settings when comparing runs; the defaults remain unchanged.
+
 The student is saved to `checkpoints/qwen3.5-0.8b-sft-<prompt_version>/`, with a checkpoint per epoch (`checkpoint-586`, `-1172`, `-1758`).
 
 ## 4. Import a checkpoint into Ollama

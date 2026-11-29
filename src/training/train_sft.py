@@ -17,6 +17,9 @@ if __name__ == "__main__":
     parser.add_argument("data_dir", type=Path, help="folder with train.jsonl and val.jsonl from build_sft_data")
     parser.add_argument("--model", default="Qwen/Qwen3.5-0.8B", help="Hugging Face model to fine-tune")
     parser.add_argument("--max-steps", type=int, default=-1, help="stop after this many updates, for a smoke test")
+    parser.add_argument("--train-batch-size", type=int, default=2, help="per-device training batch size")
+    parser.add_argument("--eval-batch-size", type=int, default=8, help="per-device validation batch size")
+    parser.add_argument("--gradient-accumulation-steps", type=int, default=1, help="microbatches per optimizer update")
     args = parser.parse_args()
 
     data = load_dataset("json", data_files={split: str(args.data_dir / f"{split}.jsonl") for split in ("train", "val")})
@@ -27,7 +30,9 @@ if __name__ == "__main__":
         max_steps=args.max_steps,
         assistant_only_loss=True,
         max_length=None,               # the default 1024 would cut off the reply of long examples
-        per_device_train_batch_size=2, # the logits over the 248k vocabulary are large for long examples
+        per_device_train_batch_size=args.train_batch_size,
+        per_device_eval_batch_size=args.eval_batch_size,
+        gradient_accumulation_steps=args.gradient_accumulation_steps,
         eval_strategy="epoch",
         save_strategy="epoch",
         save_only_model=True,          # one checkpoint per epoch, to compare them on dev
