@@ -55,7 +55,7 @@ if __name__ == "__main__":
         num_generations=8,                       # rollouts per goal, compared with each other
         per_device_train_batch_size=1,           # one rollout at a time: a 40 GB A100 ran out of memory with 2
         gradient_accumulation_steps=8 * args.goals_per_step,  # all rollouts of the step's goals per update
-        generation_batch_size=16,                # 2 goals generated together, the size check_grpo_memory fits
+        generation_batch_size=8,                 # one goal's 8 rollouts per round; 16 ran out of memory with the 2B model
         max_completion_length=MAX_COMPLETION_TOKENS,  # WebShopEnv ends an episode by passing it
         max_tool_calling_iterations=MAX_STEPS,
         chat_template_kwargs={"enable_thinking": False},
