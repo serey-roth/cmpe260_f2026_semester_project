@@ -3,8 +3,8 @@ import textwrap
 from typing import Any
 
 from src.agents.agent_shopper_protocol import MAX_STEPS, AgentShopperAction, AgentShopperProtocol
+from src.environment.env import is_valid_action
 from webshop_minimal import WebAgentTextEnv
-from webshop_minimal.engine import parse_action
 
 
 class WebshopRunner:
@@ -38,7 +38,7 @@ class WebshopRunner:
             available_actions = self.env.get_available_actions()
             selection = self.act(instruction, obs, available_actions, history)
             details = self._get_action_details(selection.action)
-            is_valid_selection = self.is_valid_action(selection.action, available_actions)
+            is_valid_selection = is_valid_action(selection.action, available_actions)
 
             print(self.format_step(step, selection.action, details))
             if selection.reasoning:
@@ -141,11 +141,3 @@ class WebshopRunner:
             "price": self.env.server.product_prices.get(asin),
             "options": dict(session["options"]),
         }
-        
-    def is_valid_action(self, action: str, available_actions: dict[str, Any]) -> bool:
-        name, arg = parse_action(action)
-        if arg is None:
-            return False
-        if name == "search":
-            return True  # the env runs a search from any page, with or without a search bar
-        return name == "click" and arg.lower() != "search" and arg.lower() in available_actions["clickables"]
