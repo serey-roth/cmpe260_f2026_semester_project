@@ -1,6 +1,6 @@
 # Running on the SJSU CoE HPC
 
-Teacher data, SFT and evaluation run as SLURM jobs on the HPC's A100s, in Apptainer containers.
+Teacher data, SFT, GRPO and evaluation run as SLURM jobs on the HPC's A100s, in Apptainer containers.
 
 | File | What it does |
 | --- | --- |
@@ -9,6 +9,7 @@ Teacher data, SFT and evaluation run as SLURM jobs on the HPC's A100s, in Apptai
 | `run_baseline.sbatch` | Run a model on the first 50 dev goals (2 slices of 25) |
 | `run_test.sbatch` | Run a model on the 500 test goals (5 slices of 100) |
 | `train_sft.sbatch` | Run SFT of the student model |
+| `train_grpo.sbatch` | Run GRPO of the tool student from an SFT checkpoint |
 
 Two machines share your home directory, so files are the same on both:
 
@@ -129,7 +130,7 @@ Export the base model the same way (`Qwen/Qwen3.5-0.8B` as `qwen3.5-0.8b-text`),
 
 ## 5. Evaluate
 
-Thinking off for the 0.8B models (the student was trained without it), on for the teacher as it generated the data:
+Thinking off for the 0.8B models (the student was trained without it), on for the teacher as it generated the data. Episodes use tool calls by default (`TOOLS=on`); set `TOOLS=off` for a model trained on JSON replies:
 
 ```bash
 THINKING=off MODEL=qwen3.5-0.8b-sft-e2 sbatch hpc/run_baseline.sbatch 
@@ -138,6 +139,74 @@ THINKING=on MODEL=qwen3.5:9b sbatch hpc/run_test.sbatch
 ```
 
 Use dev for every choice (which epoch, which settings), and the test split only once per final model.
+
+## 6. GRPO
+
+GRPO trains the tool student from its SFT checkpoint on one A100, with the WebShop catalog loaded in the same process. It needs `flash-linear-attention` (installed by `uv sync` on Linux): without it, transformers runs Qwen3.5's linear-attention layers in a PyTorch fallback that runs out of memory.
+
+**Check memory** after changing the setup (model, token limit, rollouts per batch). It runs the two largest passes at the longest possible rollout and prints their peaks, then `fits`:
+
+```bash
+sbatch --job-name=grpo-memory --partition=gpuqm --gres=gpu:a100:1 --exclude=cs002 --mem=32G --time=1:00:00 \
+  --output=hpc/logs/%x_%j.out --wrap "apptainer exec --nv --env HF_HUB_OFFLINE=1 --env PYTHONUNBUFFERED=1 \
+  --env JAVA_HOME=$HOME/jdk --env PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True ~/containers/python.sif \
+  .venv/bin/python -m src.training.check_grpo_memory checkpoints/qwen3.5-0.8b-sft-927d95d9/checkpoint-210"
+```
+
+**Train**, from the SFT checkpoint chosen on dev:
+
+```bash
+CKPT=checkpoints/qwen3.5-0.8b-sft-927d95d9/checkpoint-210
+sbatch hpc/train_grpo.sbatch $CKPT --max-steps 2                          # test: 2 updates, the log shows reward and tool calls
+sbatch hpc/train_grpo.sbatch $CKPT --max-steps 200                        # learning rate 1e-6, 2 goals per update
+sbatch hpc/train_grpo.sbatch $CKPT --max-steps 200 --learning-rate 5e-6   # one setting changed per run
+```
+
+| Option | Default | |
+| --- | --- | --- |
+| `--max-steps` | -1 | Updates. Always set it: -1 runs a full epoch over all 9,938 GRPO goals |
+| `--learning-rate` | 1e-6 | |
+| `--goals-per-step` | 2 | Goals per update, 8 rollouts each; rollouts are generated 16 at a time |
+| `--beta` | 0 | KL penalty toward the SFT checkpoint; above 0, TRL loads it as a reference model |
+
+A checkpoint is saved every 25 updates to `checkpoints/qwen3.5-0.8b-sft-<prompt_version>-grpo/`, with `-lr<rate>`, `-g<goals>` and `-beta<beta>` added for options that differ from the defaults.
+
+**Watch** a running job. Progress, with the estimated time left after `<`:
+
+```bash
+tr '\r' '\n' < hpc/logs/train-grpo_<JOBID>.out | grep -oE "[0-9]+/200 \[[^]]*\]" | tail -1
+```
+
+Per update, the share of rollouts cut at the token limit, the reward and the entropy:
+
+```bash
+grep -oE "'(completions/clipped_ratio|reward|entropy)': '[^']*'" hpc/logs/train-grpo_<JOBID>.out | paste - - - | awk '{print NR": "$0}' | tail -20
+```
+
+If the entropy keeps rising and the clipped share reaches 1 with a reward of 0, every rollout runs to the token limit without buying, and the run cannot recover: cancel it with `scancel`.
+
+**Evaluate the checkpoints** on the first 200 dev goals. Export and import them as in section 4, with a model name per run so the episode logs of different runs don't mix (here `grpo-lr5e-6`):
+
+```bash
+RUN=qwen3.5-0.8b-sft-927d95d9-grpo-lr5e-06
+for s in 50 100 150 200; do
+  apptainer exec ~/containers/python.sif .venv/bin/python -m src.training.export_qwen_checkpoints_for_ollama \
+    checkpoints/$RUN/checkpoint-$s checkpoints/ollama/qwen3.5-0.8b-grpo-lr5e-6-s$s --llama-cpp ~/llama.cpp
+done
+
+apptainer exec --env OLLAMA_MODELS=$HOME/ollama-models --env OLLAMA_HOST=127.0.0.1:11500 ~/containers/ollama.sif sh -c '
+  ollama serve > /dev/null 2>&1 & until ollama list > /dev/null 2>&1; do sleep 1; done
+  for s in 50 100 150 200; do
+    ollama create qwen3.5-0.8b-grpo-lr5e-6-s$s -f checkpoints/ollama/qwen3.5-0.8b-grpo-lr5e-6-s$s/Modelfile
+  done
+  kill $!'
+
+for s in 50 100 150 200; do
+  STARTS="0 50 100 150" N=50 THINKING=off MODEL=qwen3.5-0.8b-grpo-lr5e-6-s$s sbatch hpc/run_baseline.sbatch
+done
+```
+
+Pick the checkpoint with the highest dev success rate, with reward breaking ties, across all runs, and run only that one on the test split (section 5).
 
 ## Troubleshooting
 
@@ -149,4 +218,7 @@ Use dev for every choice (which epoch, which settings), and the test split only 
 | An imported model gives worse results, `template source` is `gguf_chat_template` | Its Modelfile lacks `RENDERER qwen3.5` / `PARSER qwen3.5`, so Ollama drops the JSON schema; re-export |
 | `tensor ... not found` when loading an imported model | llama.cpp was not the release Ollama bundles; re-clone and re-export |
 | `squeue` shows nothing | You're on `coe-hpc1`; jobs are on HPC3 |
+| GRPO runs out of memory in `torch_chunk_gated_delta_rule`, or the log says `chunk_gated_delta_rule is falling back` | `flash-linear-attention` is missing: copy the repo, run `uv sync` on `coe-hpc1`, and rerun |
+| `causal_conv1d_fn is falling back to its reference PyTorch implementation` | Harmless: a slower but correct kernel for one small layer |
+| `ModuleNotFoundError: fla` | The HPC copy has an old `pyproject.toml`: copy the repo again, then `uv sync` on `coe-hpc1` (HPC3 has no internet) |
 | `xattr ... ENOTSUP` warnings during `apptainer pull` | Harmless |

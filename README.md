@@ -43,3 +43,12 @@ uv run python -m src.evaluation.baseline --split dev --n 1
 ```
 
 This builds the environment, runs the agent, and saves the episodes as a `.jsonl` log in `src/agents/logs/` and a summary in `src/evaluation/runs/`.
+
+## Post-training
+
+The student, Qwen3.5-0.8B, is post-trained in two stages, both on the HPC (see [hpc/README.md](hpc/README.md)):
+
+1. **Imitation learning (SFT):** Qwen3.5-9B generates teacher episodes on train goals 0–599; `src.training.build_sft_data` turns the successful ones into examples, and `src.training.train_sft` fine-tunes the student on them.
+2. **Reinforcement learning (GRPO):** `src.training.train_grpo` trains the SFT student with TRL's `GRPOTrainer` on train goals from row 600 on, with WebShop's reward for the purchase. `src.training.webshop_env` runs each rollout as a whole episode through the same tools and pages as the evaluation agent, and `src.training.check_grpo_memory` checks that a run fits on the GPU.
+
+Trained checkpoints are converted to GGUF and imported into Ollama (`src.training.export_qwen_checkpoints_for_ollama`), so every model is evaluated through the same agent code.
